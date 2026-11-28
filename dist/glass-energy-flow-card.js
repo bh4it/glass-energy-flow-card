@@ -13,7 +13,7 @@
  * v0.8.5 — battery values keep clear of the artwork; second line for every consumer
  */
 (function () {
-  const CARD_VERSION = "1.7.0-beta.8";
+  const CARD_VERSION = "1.7.0-beta.9";
 
   // ------------------------------------------------------------------ i18n
   // The UI follows Home Assistant's language: German for "de", English
@@ -2413,6 +2413,10 @@ function step1Battery(x,y,w,h,b,compact) {
     .lbl.l { transform:translate(-100%,-100%); padding-right:8px; text-align:right; }
     .lbl.below { transform:translate(-50%,0); padding:6px 0 0; }
     .lbl .n ha-icon { --mdc-icon-size:15px; width:15px; height:15px; margin:-2px 4px 0 0; vertical-align:middle; color:var(--ink); opacity:.85; }
+    .lbl.pill { padding:0; transform:translate(-50%,-50%); }
+    .lbl.pill .box { display:inline-flex; align-items:center; gap:5px; padding:4px 10px 4px 7px; border-radius:999px; }
+    .lbl.pill ha-icon { --mdc-icon-size:15px; width:15px; height:15px; color:var(--soft); flex:none; }
+    .lbl.pill .v { font-size:14px; gap:0; } .lbl.pill .v.g { color:var(--prod); } .lbl.pill .v.o { color:var(--disch); } .lbl.pill .v.b { color:var(--gridc); }
     .lbl.free { padding:0; } .lbl.free .box { text-align:center; } .lbl.free .v { justify-content:center; }
     .lbl.r.below { transform:translate(0,0); padding-left:8px; } .lbl.l.below { transform:translate(-100%,0); padding-right:8px; }
     .box { display:inline-block; padding:5px 10px 6px; border-radius:14px; background:rgba(255,255,255,.62);
@@ -2712,7 +2716,8 @@ function step1Battery(x,y,w,h,b,compact) {
       d.solar.forEach((s) => { if (s.building && APP_BUILDINGS[s.building]) (byB[s.building] = byB[s.building] || []).push(s); });
       const sum = (arr) => arr.reduce((a, s) => a + (s.value || 0), 0);
       if (d.solar.length) {
-        if (!narrow && Object.keys(byB).length) {
+        // per building also on the phone when the scene has a phone spot for each building
+        if (Object.keys(byB).length && (!narrow || Object.keys(byB).every((b) => S["pv_" + b]))) {
           const unplaced = d.solar.filter((s) => !s.building || !APP_BUILDINGS[s.building]);
           if (unplaced.length) byB.house = (byB.house || []).concat(unplaced);
           // One array on a building: its own name and today's yield, like the
@@ -2906,11 +2911,20 @@ function step1Battery(x,y,w,h,b,compact) {
           ? d.climate.map((cl, i) => ({ at: FX[i] || A["climate" + i], mode: cl.mode, running: cl.active }))
           : any ? [{ at: FX[0] || A.climate, mode: any.mode, running: d.climate.some((cl) => cl.active) }] : [], sc));
       }
-      const labels = this._appLabels(d, narrow, sc);
+      // Phone with a compact scene: small value pills with an icon right at the objects, no lines
+      const pills = narrow && sc.compact;
+      const PILL_ICON = { home: "mdi:home-lightning-bolt", grid: "mdi:transmission-tower", car: "mdi:car-electric", bats: "mdi:home-battery", bat0: "mdi:home-battery", bat1: "mdi:home-battery" };
+      const labels = this._appLabels(d, narrow, sc).map((L) => pills ? { ...L, free: 1, side: "", below: 0, big: 0 } : L);
       const pct = (v, i) => (v / sc.size[i] * 100).toFixed(3) + "%";
       const lc = wx.kind === "night" || dark ? "#c2cddc" : "#8796aa", rs = sc.size[0] / APP_VB[0];
       this._appLead = { labels, sc, lc, r: (narrow ? 5 : 3.3) * rs };
-      this._appSet("labels", labels.map((L) =>
+      this._appSet("labels", labels.map((L) => pills ? (() => {
+        const icon = L.icon || PILL_ICON[L.key] || (/^pv_/.test(L.key) ? "mdi:solar-power-variant" : /^climate/.test(L.key) ? "mdi:air-conditioner" : "mdi:flash");
+        const tone = L.s ? (L.sc || "") : /^pv_/.test(L.key) && !/^0 /.test(L.v) ? "g" : "";
+        const arrow = L.key === "grid" && L.s ? (L.s === T("Einspeisung") ? "↑ " : "↓ ") : "";
+        return `<div class="lbl pill free" style="left:${pct(L.x, 0)};top:${pct(L.y, 1)}" data-entity="${esc(L.entity || "")}" title="${esc([L.n, L.s].filter(Boolean).join(" · "))}">
+          <span class="box"><ha-icon icon="${esc(icon)}"></ha-icon><span class="v ${tone}">${esc(arrow + L.v)}</span></span></div>`;
+      })() :
         `<div class="lbl ${L.side || ""}${L.below ? " below" : ""}${L.big ? " big" : ""}${L.free ? " free" : ""}" style="left:${pct(L.x, 0)};top:${pct(L.y, 1)}" data-entity="${esc(L.entity || "")}">
           <span class="box"><span class="n">${L.icon ? `<ha-icon icon="${esc(L.icon)}"></ha-icon>` : ""}${esc(L.n)}</span><span class="v">${esc(L.v)}<span class="chev">${APP_CHEV}</span></span>${
           L.s ? `<span class="s ${L.sc || ""}">${esc(L.s)}</span>` : ""}${

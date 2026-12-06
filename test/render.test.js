@@ -309,3 +309,39 @@ for (const L of APP_WEATHER) {
     }
   });
 }
+
+// At night the moon (and so its phase) is always shown: through clouds, rain, snow and fog too,
+// and also while it is below the horizon.
+for (const weather of ["clear-night", "partlycloudy", "cloudy", "rainy", "snowy", "fog"]) {
+  test(`app style shows the moon on a ${weather} night`, async () => {
+    const states = { ...STATES, "weather.home": { ...STATES["weather.home"], state: weather },
+      "sun.sun": { state: "below_horizon", attributes: { elevation: -20, azimuth: 330 } } };
+    const hass = { ...HASS, states, config: { latitude: 51.9, longitude: 7.6 } };
+    const { page, errors } = await mount({ width: 1440, height: 1000, config: APP, hass });
+    try {
+      await page.waitForFunction((t) => document.querySelector(t)?.shadowRoot?.querySelector(".fx .moon"), card, { timeout: 10_000 });
+      const info = await page.evaluate((t) => {
+        const r = document.querySelector(t).shadowRoot, m = r.querySelector(".fx .moon");
+        return { cls: r.getElementById("app").className, moon: m.className, n: r.querySelectorAll(".fx .moon").length, left: m.style.left };
+      }, card);
+      assert.equal(info.n, 1, "exactly one moon");
+      assert.ok(!/NaN|undefined/.test(info.left), "moon has a position");
+      if (!["clear-night", "partlycloudy"].includes(weather)) assert.match(info.moon, /veiled/, "the moon shines through the clouds");
+      assert.deepEqual(errors, [], "no page errors");
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+test("app style shows no moon in the daytime", async () => {
+  const states = { ...STATES, "weather.home": { ...STATES["weather.home"], state: "cloudy" },
+    "sun.sun": { state: "above_horizon", attributes: { elevation: 30, azimuth: 180 } } };
+  const { page } = await mount({ width: 1440, height: 1000, config: APP, hass: { ...HASS, states, config: { latitude: 51.9, longitude: 7.6 } } });
+  try {
+    await page.waitForFunction((t) => document.querySelector(t)?.shadowRoot?.querySelector(".fx .cloud"), card, { timeout: 10_000 });
+    assert.equal(await page.evaluate((t) => document.querySelector(t).shadowRoot.querySelectorAll(".fx .moon").length, card), 0);
+  } finally {
+    await page.close();
+  }
+});
